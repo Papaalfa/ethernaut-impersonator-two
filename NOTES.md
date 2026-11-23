@@ -4,15 +4,19 @@
 
 > What exactly must be true when I submit the instance?
 
--
+- The level **instance's own ETH balance must be 0** (`validateInstance` returns `_instance.balance == 0`). The funds only need to *leave* the contract — they don't need to land anywhere specific.
 
 ## 2. Authorization model
 
-> Who can do what? For each state-changing function: who may call it, and how does the contract decide?
+> Who can do what? For each state-changing function: who may call it, every gate/condition that must hold, and how each is enforced.
 
-| Function | Who can call it | How it's checked |
-| -------- | --------------- | ---------------- |
-|          |                 |                  |
+| Function     | Who can call it | Gates / conditions that must hold | How each is enforced |
+| ------------ | --------------- | --------------------------------- | -------------------- |
+| setAdmin     | anyone, *if* they can present a signature that recovers to `owner()` | signature over `"admin" + nonce + newAdmin` recovers to current `owner()`; uses current `nonce` | `_verify` → `ECDSA.recover(hash, sig) == owner()`; then `nonce++`, `admin = newAdmin` |
+| switchLock   | anyone, *if* they can present a signature that recovers to `owner()` | signature over `"lock" + nonce` recovers to current `owner()`; uses current `nonce` | `_verify` → `ECDSA.recover(hash, sig) == owner()`; then `nonce++`, `locked = !locked` |
+| withdraw     | `admin` only    | (1) `msg.sender == admin`  **and**  (2) `!locked`; funds are sent to `admin`, not `msg.sender` | (1) `onlyAdmin` modifier; (2) `require(!locked)` in the body |
+| hash_message | everyone (`public pure`) | — none (pure helper) | — |
+| _verify      | internal only (contract-internal) | — | — |
 
 ## 3. Trusted inputs
 
