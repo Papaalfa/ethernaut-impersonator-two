@@ -32,28 +32,56 @@
 
 > Everything already visible on-chain or in the level setup — deployment, constructor, initial calls, and any artifacts left behind by the deployer.
 
--
+From `ImpersonatorTwoFactory`:
+
+- **Owner** = `0x03E2cf81BBE61D1fD1421aFF98e8605a5A9e953a` (set via `transferOwnership`).
+- **Admin** (set at deploy) = `0xADa4aFfe581d1A31d7F75E1c5a3A98b2D4C40f68`.
+- **Two signatures**, both from the owner:
+  - `SWITCH_LOCK_SIG` = r `e564…23c40`, s `70026fc3…8537e3`, v 27
+  - `SET_ADMIN_SIG`   = r `e564…23c40`, s `4c3ac03b…b68a79`, v 27
+  - **Same `r`** in both → the owner reused the ECDSA nonce `k`.
+- **Setup call order:** `switchLock` (nonce 0, locks funds) → `setAdmin` (nonce 1, sets Alice admin). So on arrival: `nonce = 2`, `admin = Alice`, `locked = true`.
+- Instance funded with `0.001 ETH` at creation.
+
+Everything above is on-chain / in public source — nothing secret was needed to start.
 
 ## 5. Library assumptions
 
 > What do the OZ functions used here actually check? What do they *not* check? What must be true about their inputs for the result to mean anything?
 
--
+- `ECDSA.recover(hash, sig)` returns **whatever address signed `hash`** (or reverts on a malformed sig). It does **not** know *who* the legitimate signer is — the contract alone decides that by comparing to `owner()`. So the security rests entirely on the signer's private key staying secret.
+- `ECDSA.toEthSignedMessageHash` prepends `"\x19Ethereum Signed Message:\n" + len` before hashing. My forged messages must use the *same* prefixing (I reuse the contract's `hash_message` to be safe).
+- ECDSA security assumes a **unique random nonce `k` per signature**. That assumption is broken here (shared `r`), which is the entire vulnerability — two sigs with one `k` leak the private key.
+- `Strings.toString(nonce)` encodes the nonce as **decimal ASCII text**, not raw bytes. `abi.encodePacked` then concatenates with no length separators.
 
 ## 6. Observations & oddities
 
 > Anything that looks unusual, redundant, or "too convenient".
 
--
+- **Two owner signatures with identical `r`** — the giant red flag. Reused nonce → recoverable private key.
+- `nonce` is a **single shared counter** across `setAdmin` and `switchLock`; each call increments it. Gives replay protection but ties each signature to one specific nonce.
+- `withdraw` pays `admin` (hardcoded), not `msg.sender`, and has **two** gates (`onlyAdmin` + `!locked`).
+- `abi.encodePacked` mixes a variable-length decimal string (nonce) with fixed-width raw bytes (address) — generally a collision smell, not exploited here.
+- `.transfer` with its 2300-gas stipend → chosen `admin` must be able to receive ETH (an EOA is safe).
 
 ## 7. Hypotheses
 
 > Possible attack paths, and what I'd need to confirm or rule out each one.
 
--
+- **Replay the original two signatures.** ❌ Ruled out — they're bound to spent nonces (0, 1); current nonce is 2.
+- **Recover the owner's private key from the reused nonce, then forge fresh signatures.** ✅ Confirmed — solved the 2-equation system, `vm.addr(d) == owner`. This is the path.
 
 ## 8. Plan
 
 > Ordered steps from the current state to the win condition.
 
-1.
+Starting state: `nonce = 2`, `admin = Alice`, `locked = true`, balance = 0.001 ETH.
+
+1. Recover owner private key `d` from the two reused-nonce signatures (done in `RecoverKey.t.sol`).
+2. Forge **sig1** = owner-signature over `"admin" + "2" + myEOA` (nonce 2, embeds my address).
+3. Forge **sig2** = owner-signature over `"lock" + "3"` (nonce 3).
+4. Call `setAdmin(sig1, myEOA)` → `admin = myEOA`, `nonce → 3`.
+5. Call `switchLock(sig2)` → `locked = false`, `nonce → 4`.
+6. Call `withdraw()` **from `myEOA`** → sends full balance to `admin` (= myEOA). Instance balance → 0. ✅
+
+Key gotchas: `withdraw` checks `msg.sender == admin` (must call from my EOA); each forged signature is married to the nonce live at its call; rebuild message bytes via the contract's own `hash_message`.
