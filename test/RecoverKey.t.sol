@@ -45,12 +45,12 @@ contract RecoverKeyTest is Test {
         uint256 e = N - 2;
         assembly {
             let p := mload(0x40)
-            mstore(p, 0x20)             // length of base
-            mstore(add(p, 0x20), 0x20)  // length of exponent
-            mstore(add(p, 0x40), 0x20)  // length of modulus
-            mstore(add(p, 0x60), a)     // base
-            mstore(add(p, 0x80), e)     // exponent
-            mstore(add(p, 0xa0), N)     // modulus
+            mstore(p, 0x20) // length of base
+            mstore(add(p, 0x20), 0x20) // length of exponent
+            mstore(add(p, 0x40), 0x20) // length of modulus
+            mstore(add(p, 0x60), a) // base
+            mstore(add(p, 0x80), e) // exponent
+            mstore(add(p, 0xa0), N) // modulus
             if iszero(staticcall(gas(), 0x05, p, 0xc0, p, 0x20)) { revert(0, 0) }
             result := mload(p)
         }

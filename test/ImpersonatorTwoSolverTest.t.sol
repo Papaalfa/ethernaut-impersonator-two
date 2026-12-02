@@ -8,6 +8,4 @@ import {RecoverKeyTest} from "./RecoverKey.t.sol";
 import {ImpersonatorTwo} from "../src/ImpersonatorTwo.sol";
 import {ImpersonatorTwoFactory} from "../src/ImpersonatorTwoFactory.sol";
 
-contract ImpersonatorTwoSolverTest is Test {
-
-}
+contract ImpersonatorTwoSolverTest is Test {}
